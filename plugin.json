@@ -1,0 +1,16 @@
+{
+  "id": "solidworks-file-import",
+  "name": "SolidWorks File Import",
+  "version": "0.1.0",
+  "capabilities": ["formats@0.2"],
+  "runtime": {
+    "module": "solidworks-file-import.wasm",
+    "commands": [],
+    "entries": [
+      {"name": "part", "kind": "importer", "extensions": ["sldprt"]},
+      {"name": "assembly", "kind": "importer", "extensions": ["sldasm"]}
+    ],
+    "limits": {"fuel": 1000000000000, "memory_mib": 1024, "deadline_ms": 300000, "stack_kib": 16384},
+    "permissions": {"input_folder": true}
+  }
+}

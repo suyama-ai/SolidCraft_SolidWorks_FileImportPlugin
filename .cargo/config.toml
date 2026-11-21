@@ -1,0 +1,4 @@
+[target.wasm32-unknown-unknown]
+# The component has no OS/browser entropy source. Encrypted ZIP creation and
+# extraction to a real filesystem are outside the importer.
+rustflags = ["--cfg", 'getrandom_backend="unsupported"', "-C", "link-arg=-zstack-size=16777216"]

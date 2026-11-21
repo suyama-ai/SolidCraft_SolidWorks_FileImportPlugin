@@ -1,0 +1,54 @@
+name: SolidWorks importer
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Prepare declared toolchain and dependencies
+        run: |
+          rustup toolchain install 1.99.1 --profile minimal --target wasm32-unknown-unknown
+          cargo +1.99.1 fetch --locked --target wasm32-unknown-unknown
+      - name: Build WASM component
+        run: |
+          cargo +1.99.1 build --release --locked --offline --target wasm32-unknown-unknown
+          curl --fail --show-error --silent --location --retry 3 -o "$RUNNER_TEMP/wasm-tools.tar.gz" \
+            https://github.com/bytecodealliance/wasm-tools/releases/download/v1.254.0/wasm-tools-1.254.0-x86_64-linux.tar.gz
+          printf '%s  %s\n' d0efb16c9c859137b7ab3e99151c299cd47caee106ed4594561002f7a04945bd "$RUNNER_TEMP/wasm-tools.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/wasm-tools.tar.gz" -C "$RUNNER_TEMP"
+          tool="$RUNNER_TEMP/wasm-tools-1.254.0-x86_64-linux/wasm-tools"
+          "$tool" component new target/wasm32-unknown-unknown/release/solidworks_file_import.wasm \
+            -o "$RUNNER_TEMP/solidworks-file-import.wasm"
+          "$tool" validate "$RUNNER_TEMP/solidworks-file-import.wasm"
+      - name: Package and test in SolidCraft 0.45.0
+        run: |
+          package=dist/solidworks-file-import.zip
+          digest=$(python3 scripts/package.py "$RUNNER_TEMP/solidworks-file-import.wasm" "$package")
+          curl --fail --show-error --silent --location --retry 3 -o "$RUNNER_TEMP/solidcraft.tar.gz" \
+            https://github.com/tangency-labs/solidcraft/releases/download/v0.45.0/solidcraft-0.45.0-linux-x86_64.tar.gz
+          printf '%s  %s\n' 78170f546e1442db9d14637a4b8a8e6b39b543009d3d3d857cbd65f09afa37f8 "$RUNNER_TEMP/solidcraft.tar.gz" | sha256sum -c -
+          mkdir "$RUNNER_TEMP/solidcraft-host"
+          tar -xzf "$RUNNER_TEMP/solidcraft.tar.gz" -C "$RUNNER_TEMP/solidcraft-host"
+          mapfile -t cli < <(find "$RUNNER_TEMP/solidcraft-host" -type f -name solidcraft-cli)
+          test "${#cli[@]}" -eq 1
+          python3 scripts/smoke.py "${cli[0]}" "$package"
+          printf 'Installable plugin for SolidCraft 0.45.0\n\n`%s`\n' "$digest" >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload the installable plugin ZIP
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          path: dist/solidworks-file-import.zip
+          if-no-files-found: error
+          archive: false
