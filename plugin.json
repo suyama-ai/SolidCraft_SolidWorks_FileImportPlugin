@@ -1,7 +1,7 @@
 {
   "id": "solidworks-file-import",
   "name": "SolidWorks File Import",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "capabilities": ["formats@0.2"],
   "runtime": {
     "module": "solidworks-file-import.wasm",

@@ -33,19 +33,26 @@ jobs:
           "$tool" component new target/wasm32-unknown-unknown/release/solidworks_file_import.wasm \
             -o "$RUNNER_TEMP/solidworks-file-import.wasm"
           "$tool" validate "$RUNNER_TEMP/solidworks-file-import.wasm"
-      - name: Package and test in SolidCraft 0.45.0
+      - name: Package and test in the latest SolidCraft release
         run: |
           package=dist/solidworks-file-import.zip
           digest=$(python3 scripts/package.py "$RUNNER_TEMP/solidworks-file-import.wasm" "$package")
+          release=$(curl --fail --show-error --silent --location --retry 3 \
+            https://api.github.com/repos/tangency-labs/solidcraft/releases/latest)
+          tag=$(jq -er '.tag_name | select(test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))' <<< "$release")
+          asset="solidcraft-${tag#v}-linux-x86_64.tar.gz"
+          checksum=$(jq -er --arg asset "$asset" \
+            '.assets[] | select(.name == $asset) | .digest | select(test("^sha256:[0-9a-f]{64}$")) | ltrimstr("sha256:")' <<< "$release")
           curl --fail --show-error --silent --location --retry 3 -o "$RUNNER_TEMP/solidcraft.tar.gz" \
-            https://github.com/tangency-labs/solidcraft/releases/download/v0.45.0/solidcraft-0.45.0-linux-x86_64.tar.gz
-          printf '%s  %s\n' 78170f546e1442db9d14637a4b8a8e6b39b543009d3d3d857cbd65f09afa37f8 "$RUNNER_TEMP/solidcraft.tar.gz" | sha256sum -c -
+            "https://github.com/tangency-labs/solidcraft/releases/download/$tag/$asset"
+          printf '%s  %s\n' "$checksum" "$RUNNER_TEMP/solidcraft.tar.gz" | sha256sum -c -
           mkdir "$RUNNER_TEMP/solidcraft-host"
           tar -xzf "$RUNNER_TEMP/solidcraft.tar.gz" -C "$RUNNER_TEMP/solidcraft-host"
           mapfile -t cli < <(find "$RUNNER_TEMP/solidcraft-host" -type f -name solidcraft-cli)
           test "${#cli[@]}" -eq 1
+          "${cli[0]}" --version
           python3 scripts/smoke.py "${cli[0]}" "$package"
-          printf 'Installable plugin for SolidCraft 0.45.0\n\n`%s`\n' "$digest" >> "$GITHUB_STEP_SUMMARY"
+          printf 'Installable plugin tested with SolidCraft %s\n\n`%s`\n' "$tag" "$digest" >> "$GITHUB_STEP_SUMMARY"
       - name: Upload the installable plugin ZIP
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:

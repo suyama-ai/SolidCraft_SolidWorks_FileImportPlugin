@@ -1177,7 +1177,7 @@ dependencies = [
 
 [[package]]
 name = "solidworks-file-import"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "cadmpeg-core",
  "cadmpeg-ir",

@@ -404,9 +404,33 @@ pub(super) fn arc_reversed(o: [f64; 3], x: [f64; 3], z: [f64; 3], r: f64, a: [f6
     }
 }
 
+/// Read the active partition itself, with no ghost partition, feature deltas, or local cache substitution.
+pub(super) fn stored_solid(bytes: &[u8], ir: &CadIr) -> Result<String, String> {
+    let mut active = ir.model.configurations.iter().filter(|configuration| configuration.active);
+    let configuration = active.next().ok_or("active configuration is missing")?;
+    if active.next().is_some() {
+        return Err("multiple active configurations".into());
+    }
+    let index = configuration.source_index.ok_or("active configuration has no source index")?;
+    let name = format!("Contents/Config-{index}-Partition");
+    let framed = super::assembly::section(bytes, &name, MAX_BODY_BYTES)?.ok_or("active partition is missing")?;
+    let streams = super::selection::geometry_streams(&framed)?;
+    let partition = streams.first().ok_or("active partition is empty")?;
+    let source = super::parasolid::read(partition, 0, false)?;
+    if source.solids == 0 || source.sheets != 0 || source.wires != 0 {
+        return Err("active partition does not contain solely closed solids".into());
+    }
+    source.step.ok_or_else(|| "active partition produced no solid geometry".into())
+}
+
 /// A cache is accepted only when the actual SolidCraft B-rep has all faces, closed positive
 /// volume, and the same physical bounds as the source display geometry.
-pub(super) fn validate_step(step: &str, reference: &[[f64; 3]], reference_volume: f64) -> Result<(), String> {
+pub(super) fn validate_step(
+    step: &str,
+    reference: &[[f64; 3]],
+    reference_volume: f64,
+    display_underreach_ratio: f64,
+) -> Result<(), String> {
     let imported = solidcraft_kernel::step_import_shared(step).map_err(|e| e.to_string())?;
     if imported.bodies.is_empty() || !imported.warnings.is_empty() {
         return Err("SLDPRT: incomplete STEP geometry".into());
@@ -414,6 +438,9 @@ pub(super) fn validate_step(step: &str, reference: &[[f64; 3]], reference_volume
     let mut bounds = solidcraft_geom::Aabb3::EMPTY;
     let mut volume = 0.0;
     for body in &imported.bodies {
+        if !body.closed {
+            return Err("SLDPRT: imported body is not a closed solid".into());
+        }
         let errors = body.body.validity();
         if !errors.is_empty() {
             return Err(format!("SLDPRT: invalid solid: {}", errors.join("; ")));
@@ -434,9 +461,19 @@ pub(super) fn validate_step(step: &str, reference: &[[f64; 3]], reference_volume
     for p in reference {
         expected.add(solidcraft_geom::Vec3::new(p[0], p[1], p[2]));
     }
-    let tolerance = 1e-4_f64.max((expected.max - expected.min).len() * 1e-6);
-    if (bounds.min - expected.min).len() > tolerance || (bounds.max - expected.max).len() > tolerance {
-        return Err("SLDPRT: imported solid bounds do not match the source display geometry".into());
+    let diagonal = (expected.max - expected.min).len();
+    let tolerance = 1e-4_f64.max(diagonal * 1e-6);
+    // A faceted display can miss an analytic extremum and sit slightly inside
+    // the stored solid. Keep the original tolerance for points outside it.
+    let underreach = tolerance.max(diagonal * display_underreach_ratio);
+    let agrees = |inset: solidcraft_geom::Vec3| {
+        inset.len() <= underreach && [inset.x, inset.y, inset.z].into_iter().all(|value| value >= -tolerance)
+    };
+    if !agrees(expected.min - bounds.min) || !agrees(bounds.max - expected.max) {
+        return Err(format!(
+            "SLDPRT: imported solid bounds {:?} to {:?} do not match display bounds {:?} to {:?}",
+            bounds.min, bounds.max, expected.min, expected.max,
+        ));
     }
     Ok(())
 }

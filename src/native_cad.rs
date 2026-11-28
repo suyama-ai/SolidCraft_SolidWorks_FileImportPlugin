@@ -91,7 +91,9 @@ pub(crate) mod convert {
                 let reference = super::sldprt::reference_points(&ir)?;
                 let reference_volume = super::sldprt::reference_volume(&ir)?;
 
-                if let Some(cached) = super::sldprt::cached_part(&ir, &fidelity)? {
+                let cached = super::sldprt::cached_part(&ir, &fidelity)?;
+                let from_local_cache = cached.is_some();
+                if let Some(cached) = cached {
                     let (_, recovered) = decode(name, "sldprt", &cached.input, &["sldprt"])?;
                     (ir, report, fidelity) = recovered.into_parts();
                     let painted = super::sldprt::restore_colors(&mut ir, &cached.geometry)?;
@@ -101,7 +103,21 @@ pub(crate) mod convert {
                     warnings
                         .push("SLDPRT: restored the active imported part from its matching local body cache; feature history is not imported".into());
                 }
-                super::sldprt::normalize_cached(&mut ir, &reference)?;
+                if let Err(error) = super::sldprt::normalize_cached(&mut ir, &reference) {
+                    if from_local_cache || !report.geometry_transferred() {
+                        return Err(error);
+                    }
+                    // The native saved B-rep carries the trim ranges even if the display mesh
+                    // cannot distinguish two circular spans on the same underlying curve.
+                    let step = super::sldprt::stored_solid(bytes, &ir)
+                        .and_then(|step| {
+                            super::sldprt::validate_step(&step, &reference, reference_volume, 1e-4)?;
+                            Ok(step)
+                        })
+                        .map_err(|native| format!("{error}; saved B-rep: {native}"))?;
+                    let notes = vec!["SLDPRT: imported the exact boundaries from its active saved B-rep".into()];
+                    return Ok((super::name_unnamed_products(step, name), notes));
+                }
                 Some((reference, reference_volume))
             } else {
                 None
@@ -134,7 +150,7 @@ pub(crate) mod convert {
         plan.write_to(&mut out).map_err(|e| e.to_string())?;
         let step = String::from_utf8(out).map_err(|e| e.to_string())?;
                 if let Some((reference, reference_volume)) = reference {
-            super::sldprt::validate_step(&step, &reference, reference_volume)?;
+            super::sldprt::validate_step(&step, &reference, reference_volume, 0.0)?;
         }
         Ok((super::name_unnamed_products(step, name), warnings))
     }

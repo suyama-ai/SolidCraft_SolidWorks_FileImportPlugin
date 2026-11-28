@@ -1356,8 +1356,9 @@ impl<'a> Mapper<'a> {
                 _ => Err(self.invalid_geometry(node, field, "multiplicity array contains null or non-positive data")),
             })
             .collect::<Result<Vec<_>, _>>()?;
-        if values[count..].iter().any(|value| !matches!(value, FieldValue::ShortInteger(Some(0)))) {
-            return Err(self.invalid_geometry(node, field, "values after the declared multiplicity count are not zero padding"));
+        // Some transmit streams use the nullable short sentinel in unused array slots.
+        if values[count..].iter().any(|value| !matches!(value, FieldValue::ShortInteger(Some(0) | None))) {
+            return Err(self.invalid_geometry(node, field, "values after the declared multiplicity count are not zero or null padding"));
         }
         Ok(output)
     }
@@ -1621,7 +1622,7 @@ mod tests {
                         FieldValue::ShortInteger(Some(3)),
                         FieldValue::ShortInteger(Some(3)),
                         FieldValue::ShortInteger(Some(0)),
-                        FieldValue::ShortInteger(Some(0)),
+                        FieldValue::ShortInteger(None),
                     ],
                 )],
             ),
