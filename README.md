@@ -3,8 +3,8 @@
 Open supported saved SolidWorks parts (`.SLDPRT`) and assemblies (`.SLDASM`)
 in the SolidCraft desktop app. The plugin creates a new SolidCraft
 design with embedded STEP B-reps in millimetres. Assembly occurrences keep
-their saved rigid placement. Supported body and face colors and zero-thickness
-sheet bodies are carried into the design. A saved `.sc` works without the
+their saved rigid placement. Supported body and face colors carry into the design.
+Supported assemblies also retain zero-thickness sheet bodies. A saved `.sc` works without the
 original source files or plugin.
 
 ## Install
@@ -28,6 +28,11 @@ unsupported geometry, hidden unresolved occurrences, and flexible occurrences
 are reported as errors. Wire-only geometry is omitted. Feature history, mates,
 textures, and advanced appearances do not transfer. The importer runs only in
 SolidCraft's desktop plugin host.
+
+Standalone parts currently require solids. The importer compares volume and
+outer bounds with the faceted display mesh as a consistency check. Differences
+that leave both measurements unchanged, such as a shifted hole, can pass that
+check. The saved B-rep supplies the exact shape when the importer uses it.
 
 ## Build and check
 

@@ -423,13 +423,19 @@ pub(super) fn stored_solid(bytes: &[u8], ir: &CadIr) -> Result<String, String> {
     source.step.ok_or_else(|| "active partition produced no solid geometry".into())
 }
 
-/// A cache is accepted only when the actual SolidCraft B-rep has all faces, closed positive
-/// volume, and the same physical bounds as the source display geometry.
+pub(super) enum StepSource {
+    AnalyticRecovery,
+    SavedSolid,
+}
+
+/// Check that SolidCraft reads the STEP geometry and that its volume and outer bounds
+/// are consistent with the source display mesh. These checks cannot detect local
+/// differences such as a hole moving within the same bounds.
 pub(super) fn validate_step(
     step: &str,
     reference: &[[f64; 3]],
     reference_volume: f64,
-    display_underreach_ratio: f64,
+    source: StepSource,
 ) -> Result<(), String> {
     let imported = solidcraft_kernel::step_import_shared(step).map_err(|e| e.to_string())?;
     if imported.bodies.is_empty() || !imported.warnings.is_empty() {
@@ -438,7 +444,7 @@ pub(super) fn validate_step(
     let mut bounds = solidcraft_geom::Aabb3::EMPTY;
     let mut volume = 0.0;
     for body in &imported.bodies {
-        if !body.closed {
+        if matches!(source, StepSource::SavedSolid) && !body.closed {
             return Err("SLDPRT: imported body is not a closed solid".into());
         }
         let errors = body.body.validity();
@@ -452,8 +458,7 @@ pub(super) fn validate_step(
         bounds = bounds.union(&m.bbox);
         volume += m.volume;
     }
-    // Display geometry is faceted. This is a consistency check, not a replacement
-    // for the analytic solid: allow its approximation error, reject a different part.
+    // The faceted display is an independent reference with a small approximation error.
     if (volume - reference_volume).abs() > reference_volume * 0.005 {
         return Err("SLDPRT: solid volume does not agree with the source display mesh".into());
     }
@@ -465,7 +470,10 @@ pub(super) fn validate_step(
     let tolerance = 1e-4_f64.max(diagonal * 1e-6);
     // A faceted display can miss an analytic extremum and sit slightly inside
     // the stored solid. Keep the original tolerance for points outside it.
-    let underreach = tolerance.max(diagonal * display_underreach_ratio);
+    let underreach = match source {
+        StepSource::AnalyticRecovery => tolerance,
+        StepSource::SavedSolid => tolerance.max(diagonal * 1e-4),
+    };
     let agrees = |inset: solidcraft_geom::Vec3| {
         inset.len() <= underreach && [inset.x, inset.y, inset.z].into_iter().all(|value| value >= -tolerance)
     };

@@ -111,12 +111,12 @@ pub(crate) mod convert {
                     // cannot distinguish two circular spans on the same underlying curve.
                     let step = super::sldprt::stored_solid(bytes, &ir)
                         .and_then(|step| {
-                            super::sldprt::validate_step(&step, &reference, reference_volume, 1e-4)?;
+                            super::sldprt::validate_step(&step, &reference, reference_volume, super::sldprt::StepSource::SavedSolid)?;
                             Ok(step)
                         })
                         .map_err(|native| format!("{error}; saved B-rep: {native}"))?;
-                    let notes = vec!["SLDPRT: imported the exact boundaries from its active saved B-rep".into()];
-                    return Ok((super::name_unnamed_products(step, name), notes));
+                    warnings.push("SLDPRT: imported the exact boundaries from its active saved B-rep".into());
+                    return Ok((super::name_unnamed_products(step, name), warnings));
                 }
                 Some((reference, reference_volume))
             } else {
@@ -150,7 +150,7 @@ pub(crate) mod convert {
         plan.write_to(&mut out).map_err(|e| e.to_string())?;
         let step = String::from_utf8(out).map_err(|e| e.to_string())?;
                 if let Some((reference, reference_volume)) = reference {
-            super::sldprt::validate_step(&step, &reference, reference_volume, 0.0)?;
+            super::sldprt::validate_step(&step, &reference, reference_volume, super::sldprt::StepSource::AnalyticRecovery)?;
         }
         Ok((super::name_unnamed_products(step, name), warnings))
     }

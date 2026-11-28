@@ -33,26 +33,37 @@ jobs:
           "$tool" component new target/wasm32-unknown-unknown/release/solidworks_file_import.wasm \
             -o "$RUNNER_TEMP/solidworks-file-import.wasm"
           "$tool" validate "$RUNNER_TEMP/solidworks-file-import.wasm"
-      - name: Package and test in the latest SolidCraft release
+      - name: Resolve the latest SolidCraft release
+        id: solidcraft
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          package=dist/solidworks-file-import.zip
-          digest=$(python3 scripts/package.py "$RUNNER_TEMP/solidworks-file-import.wasm" "$package")
-          release=$(curl --fail --show-error --silent --location --retry 3 \
+          release=$(curl --fail --show-error --silent --retry 3 \
+            --header "Authorization: Bearer $GH_TOKEN" \
             https://api.github.com/repos/tangency-labs/solidcraft/releases/latest)
           tag=$(jq -er '.tag_name | select(test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))' <<< "$release")
           asset="solidcraft-${tag#v}-linux-x86_64.tar.gz"
           checksum=$(jq -er --arg asset "$asset" \
             '.assets[] | select(.name == $asset) | .digest | select(test("^sha256:[0-9a-f]{64}$")) | ltrimstr("sha256:")' <<< "$release")
+          printf 'tag=%s\nasset=%s\nchecksum=%s\n' "$tag" "$asset" "$checksum" >> "$GITHUB_OUTPUT"
+      - name: Package and test in the latest SolidCraft release
+        env:
+          SOLIDCRAFT_TAG: ${{ steps.solidcraft.outputs.tag }}
+          SOLIDCRAFT_ASSET: ${{ steps.solidcraft.outputs.asset }}
+          SOLIDCRAFT_CHECKSUM: ${{ steps.solidcraft.outputs.checksum }}
+        run: |
+          package=dist/solidworks-file-import.zip
+          digest=$(python3 scripts/package.py "$RUNNER_TEMP/solidworks-file-import.wasm" "$package")
           curl --fail --show-error --silent --location --retry 3 -o "$RUNNER_TEMP/solidcraft.tar.gz" \
-            "https://github.com/tangency-labs/solidcraft/releases/download/$tag/$asset"
-          printf '%s  %s\n' "$checksum" "$RUNNER_TEMP/solidcraft.tar.gz" | sha256sum -c -
+            "https://github.com/tangency-labs/solidcraft/releases/download/$SOLIDCRAFT_TAG/$SOLIDCRAFT_ASSET"
+          printf '%s  %s\n' "$SOLIDCRAFT_CHECKSUM" "$RUNNER_TEMP/solidcraft.tar.gz" | sha256sum -c -
           mkdir "$RUNNER_TEMP/solidcraft-host"
           tar -xzf "$RUNNER_TEMP/solidcraft.tar.gz" -C "$RUNNER_TEMP/solidcraft-host"
           mapfile -t cli < <(find "$RUNNER_TEMP/solidcraft-host" -type f -name solidcraft-cli)
           test "${#cli[@]}" -eq 1
           "${cli[0]}" --version
           python3 scripts/smoke.py "${cli[0]}" "$package"
-          printf 'Installable plugin tested with SolidCraft %s\n\n`%s`\n' "$tag" "$digest" >> "$GITHUB_STEP_SUMMARY"
+          printf 'Installable plugin tested with SolidCraft %s\n\n`%s`\n' "$SOLIDCRAFT_TAG" "$digest" >> "$GITHUB_STEP_SUMMARY"
       - name: Upload the installable plugin ZIP
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
