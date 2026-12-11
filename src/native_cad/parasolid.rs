@@ -24,12 +24,16 @@ pub(super) fn read(bytes: &[u8], base: usize, cached: bool) -> Result<SourcePart
     }
     let header = inspect_xb(bytes, InspectionLimits { max_file_size: 64 << 20, max_string_bytes: 1 << 20 })
         .map_err(|e| format!("SLDPRT: geometry header: {e}"))?;
-    let expected = if cached {
-        ": TRANSMIT FILE created by modeller version 3501251"
+    let prefix = if cached {
+        ": TRANSMIT FILE created by modeller version "
     } else {
-        ": TRANSMIT FILE (partition) created by modeller version 3501251"
+        ": TRANSMIT FILE (partition) created by modeller version "
     };
-    if header.schema_key != "SCH_3501251_35102_13006" || header.modeller_version != expected {
+    let ok_2024 = header.schema_key == "SCH_3501251_35102_13006"
+        && header.modeller_version == format!("{prefix}3501251");
+    let ok_2018 = header.schema_key == "SCH_3000310_30000_13006"
+        && header.modeller_version == format!("{prefix}3000310");
+    if !ok_2024 && !ok_2018 {
         return Err(format!("SLDPRT: unsupported saved B-rep schema or stream: {}", header.schema_key));
     }
     let registry = BuiltinProfileRegistry::compiled().map_err(|e| e.to_string())?;
